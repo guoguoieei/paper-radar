@@ -177,6 +177,26 @@
     {
       "word": "诚信",
       "penalty": 12
+    },
+    {
+      "word": "知识图谱",
+      "penalty": 18
+    },
+    {
+      "word": "本体构建",
+      "penalty": 16
+    },
+    {
+      "word": "Neo4j",
+      "penalty": 16
+    },
+    {
+      "word": "GraphRAG",
+      "penalty": 16
+    },
+    {
+      "word": "图谱本体",
+      "penalty": 15
     }
   ],
   "queries": [

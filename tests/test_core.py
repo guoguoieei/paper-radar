@@ -112,3 +112,13 @@ def test_interest_outranks_access_when_reading():
     off_topic_oa.availability = Availability(tier=OA_PDF, pdf_url="x")
     ranked = scoring.rank([relevant, off_topic_oa], profile=profile, now_year=2026)
     assert ranked[0].title == relevant.title
+
+
+def test_knowledge_graph_is_downgraded():
+    """2026-12-04：她不再关心知识图谱，KG 文献应被回避词压到低分。"""
+    from paper_radar import interest
+    profile = interest.load_profile()
+    kg = Paper(title="基于知识图谱Neo4j的高中物理本体构建研究")
+    genai = Paper(title="生成式人工智能智能体在高中物理概念教学中的应用")
+    assert interest.match(kg, profile)["score"] < 35
+    assert interest.match(genai, profile)["score"] > 70
