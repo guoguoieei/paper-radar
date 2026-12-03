@@ -7,6 +7,14 @@ description: "文献雷达 Paper Radar — 文献检索与下载工作台：多�
 
 本机定制版，仓库在 `/home/user/Doubao/paper-radar`，已 `pip install -e .`。
 
+## 最重要的命令
+
+```bash
+paper-radar digest --top 5   # 这周读哪几篇（带「为什么读」）
+```
+
+用户真实目标是**找到想读的文献**，不是下载。所以默认先给判断，下载只是备用手段。
+
 ## 一条流水线
 
 ```

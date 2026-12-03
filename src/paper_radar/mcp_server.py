@@ -34,6 +34,17 @@ TOOLS = [
         },
     },
     {
+        "name": "weekly_digest",
+        "description": "按用户兴趣画像扫一批新文献，返回「这周值得读的几篇」，每篇带一句为什么读。这是首选工具，用户问『最近有什么值得看的』时用它。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "top": {"type": "integer", "description": "返回几篇，默认 5"},
+                "rows": {"type": "integer", "description": "每个检索词取多少条，默认 12"},
+            },
+        },
+    },
+    {
         "name": "probe_paper",
         "description": "按 DOI 探测这篇文献有没有免费全文，返回可得性分层与免费链接。",
         "inputSchema": {
@@ -78,6 +89,14 @@ def call_tool(name, args):
                 "score": (p.score or {}).get("total"),
             } for p in papers[:top]],
         }
+
+    if name == "weekly_digest":
+        from . import digest, interest
+        profile = interest.load_profile()
+        result = digest.build(profile, rows=int(args.get("rows", 12)),
+                              top=int(args.get("top", 5)))
+        return {"scanned": result["scanned"], "unique": result["unique"],
+                "picked": result["picked"]}
 
     if name == "probe_paper":
         avail = probe.probe_doi(args["doi"], sources.DEFAULT_MAILTO)

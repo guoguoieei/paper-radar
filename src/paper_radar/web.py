@@ -41,6 +41,11 @@ input{flex:1}
 .t-preprint{color:#9d8cf5;border-color:#9d8cf5}.t-abstract{color:var(--warn);border-color:var(--warn)}
 .t-closed{color:var(--bad);border-color:var(--bad)}
 .score{float:right;font-size:18px;font-weight:700;color:var(--ok)}
+.pick{background:linear-gradient(180deg,#1b2230,#151922);border:1px solid #2b3446;border-radius:10px;padding:14px 16px;margin-bottom:18px}
+.pick h2{font-size:13px;color:var(--dim);font-weight:500;margin:0 0 10px;letter-spacing:1px}
+.pick .item{background:transparent;border:0;padding:8px 0;margin:0;border-bottom:1px dashed var(--line)}
+.pick .item:last-child{border-bottom:0}
+.why{color:#9fb4d0;font-size:12px;margin-top:4px}
 </style></head>
 <body>
 <header><h1>文献雷达</h1><span class="stat">库内 <b id="n">—</b> 篇</span>
@@ -53,6 +58,7 @@ input{flex:1}
     <option value="preprint">预印本</option><option value="abstract">仅题录</option>
     <option value="closed">付费墙</option></select>
 </div>
+<section id="pick"></section>
 <div id="list"></div>
 </main>
 <script>
@@ -81,8 +87,25 @@ async function meta(){
 }
 document.getElementById('q').addEventListener('input',load);
 document.getElementById('tier').addEventListener('change',load);
-meta();load();
+async function digest(){
+  try{
+    const d=await (await fetch('/api/digest?top=5&rows=8')).json();
+    if(!d.picked||!d.picked.length) return;
+    document.getElementById('pick').innerHTML=`<div class="pick">
+      <h2>本周推荐 · 扫了 ${d.scanned} 条，挑出 ${d.picked.length} 篇</h2>
+      ${d.picked.map(p=>`<div class="item">
+        <div class="score">${p.score}</div>
+        <div class="title">${p.title}</div>
+        <div class="why">${p.why}</div>
+      </div>`).join('')}</div>`;
+  }catch(e){}
+}
+meta();digest();load();
 </script></body></html>"""
+
+
+_DIGEST_CACHE = {"key": None, "ts": 0.0, "data": None}
+_DIGEST_TTL = 3600          # 推荐结果缓存一小时，避免每次刷新都重扫
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -109,11 +132,30 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             return self._send(DASHBOARD, content_type="text/html; charset=utf-8")
 
+        if path == "/api/digest":
+            import time
+            from . import digest, interest
+            top = int((qs.get("top") or ["5"])[0])
+            rows = int((qs.get("rows") or ["10"])[0])
+            key = f"{top}-{rows}"
+            if (_DIGEST_CACHE["data"] and _DIGEST_CACHE["key"] == key
+                    and time.time() - _DIGEST_CACHE["ts"] < _DIGEST_TTL):
+                return self._send(_DIGEST_CACHE["data"])
+            profile = interest.load_profile()
+            result = digest.build(profile, rows=rows, top=top)
+            payload = {"picked": result["picked"], "scanned": result["scanned"],
+                       "unique": result["unique"]}
+            _DIGEST_CACHE.update({"key": key, "ts": time.time(), "data": payload})
+            return self._send(payload)
+
         if path == "/api/meta":
             return self._send(store.meta(self.data_dir))
 
         if path == "/api/papers":
+            from . import interest
             papers = store.load_library(self.data_dir)
+            # 看板列表也按兴趣画像排，而不是旧的四维分
+            scoring.rank(papers, query="", profile=interest.load_profile())
             query = (qs.get("q") or [""])[0].strip().lower()
             tier = (qs.get("tier") or [""])[0]
             if query:

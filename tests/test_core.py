@@ -73,3 +73,42 @@ def test_summarize_tiers_shares_sum_to_one():
     papers = load_sample()
     rows = summarize_tiers(papers)
     assert abs(sum(r["share"] for r in rows) - 1.0) < 0.05
+
+
+# ---------------- 兴趣画像 ----------------
+
+def test_interest_matches_physics_teaching():
+    from paper_radar import interest
+    profile = interest.load_profile()
+    paper = Paper(title="生成式人工智能赋能高中物理概念转变教学")
+    result = interest.match(paper, profile)
+    assert result["score"] >= 70
+    assert "物理教学与概念转变" in result["topics"]
+
+
+def test_interest_penalizes_offtopic():
+    from paper_radar import interest
+    profile = interest.load_profile()
+    paper = Paper(title="量子场论中的凝聚态拓扑相变")
+    result = interest.match(paper, profile)
+    assert result["score"] < 30
+
+
+def test_five_dim_weights_sum_to_one():
+    from paper_radar import interest
+    profile = interest.load_profile()
+    scored = scoring.score_paper(Paper(title="物理教学"), "物理", 2026, profile)
+    total_weight = sum(v["weight"] for v in scored["breakdown"].values())
+    assert abs(total_weight - 1.0) < 1e-9
+    assert "interest" in scored["breakdown"]
+
+
+def test_interest_outranks_access_when_reading():
+    """她的真实目标：读什么 > 能不能下。同一篇，兴趣分高时应压过只是能下。"""
+    from paper_radar import interest
+    profile = interest.load_profile()
+    relevant = Paper(title="高中物理 概念转变 教学设计 实证研究")
+    off_topic_oa = Paper(title="凝聚态材料 半导体器件 制备")
+    off_topic_oa.availability = Availability(tier=OA_PDF, pdf_url="x")
+    ranked = scoring.rank([relevant, off_topic_oa], profile=profile, now_year=2026)
+    assert ranked[0].title == relevant.title

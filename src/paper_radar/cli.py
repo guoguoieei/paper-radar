@@ -45,6 +45,42 @@ def _print_table(papers, show_score=True, limit=None):
             print(f"      └ {' · '.join(bits)}")
 
 
+def cmd_digest(args):
+    """选题雷达：把「这周读什么」变成 3 条带理由的判断。"""
+    from . import digest, interest as interest_mod
+    profile = interest_mod.load_profile(args.profile)
+    print(f"画像：{interest_mod.describe(profile)}\n")
+
+    result = digest.build(
+        profile, rows=args.rows, top=args.top,
+        email=args.email, do_probe=args.probe,
+    )
+    print(f"扫了 {result['scanned']} 条，去重后 {result['unique']} 篇，"
+          f"挑出 {len(result['picked'])} 篇\n")
+
+    for i, item in enumerate(result["picked"], 1):
+        print(f"{i}. 【{item['score']}分】{item['title']}")
+        meta = [str(item["year"] or "年份未知"), item["venue"] or "来源未知"]
+        if item["citations"]:
+            meta.append(f"被引{item['citations']}")
+        meta.append(item["availability"])
+        print(f"   {' · '.join(meta)}")
+        print(f"   → {item['why']}")
+        if item["doi"]:
+            print(f"   DOI: {item['doi']}")
+        print()
+
+    if args.save:
+        path = Path(args.data_dir) / f"digest-{args.save}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(digest.to_markdown(result), encoding="utf-8")
+        print(f"已保存：{path}")
+
+    if result["errors"]:
+        print(f"提示：{len(result['errors'])} 个数据源不可用，已跳过。")
+    return 0
+
+
 def cmd_search(args):
     papers, errors = sources.search(
         args.query, rows=args.rows, sources=tuple(args.sources), mailto=args.email,
@@ -144,6 +180,15 @@ def build_parser():
                         help="本地库目录，默认 ./data")
 
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_digest = sub.add_parser("digest", help="选题雷达：这周读哪几篇")
+    p_digest.add_argument("--top", type=int, default=5)
+    p_digest.add_argument("--rows", type=int, default=12, help="每个检索词取多少条")
+    p_digest.add_argument("--email", default=sources.DEFAULT_MAILTO)
+    p_digest.add_argument("--probe", action="store_true", help="顺便探测可得性（较慢）")
+    p_digest.add_argument("--profile", default=None, help="自定义兴趣画像 JSON")
+    p_digest.add_argument("--save", default=None, help="存成 digest-<日期>.md")
+    p_digest.set_defaults(func=cmd_digest)
 
     p_search = sub.add_parser("search", help="多源检索并打分")
     p_search.add_argument("query")
