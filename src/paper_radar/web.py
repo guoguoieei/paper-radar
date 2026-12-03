@@ -147,6 +147,16 @@ class Handler(BaseHTTPRequestHandler):
         return self._send({"error": "unknown endpoint"}, status=404)
 
 
+def main(argv=None):
+    """给 console script 用的入口，支持 --port / --data-dir。"""
+    import argparse
+    parser = argparse.ArgumentParser(prog="paper-radar-web", description="文献雷达看板")
+    parser.add_argument("--port", type=int, default=8402)
+    parser.add_argument("--data-dir", default=None)
+    args = parser.parse_args(argv)
+    serve(port=args.port, data_dir=args.data_dir)
+
+
 def serve(port=8402, data_dir=None):
     Handler.data_dir = data_dir
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)

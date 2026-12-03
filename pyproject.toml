@@ -24,7 +24,7 @@ dev = ["pytest>=7.0"]
 
 [project.scripts]
 paper-radar = "paper_radar.cli:main"
-paper-radar-web = "paper_radar.web:serve"
+paper-radar-web = "paper_radar.web:main"
 paper-radar-mcp = "paper_radar.mcp_server:main"
 
 [tool.setuptools.packages.find]

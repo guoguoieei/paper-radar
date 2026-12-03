@@ -5,6 +5,8 @@
 
 **关键词**：文献检索 · 论文下载 · 开放获取 · OA · Unpaywall · Crossref · arXiv · OpenAlex · 文献综述 · 批量下载 · 知网 · CNKI · MCP · Agent Skill · 研究生 · 选题
 
+![看板](docs/screenshot.jpg)
+
 ---
 
 ## 它解决什么
