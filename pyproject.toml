@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "paper-radar"
+version = "0.1.0"
+description = "文献雷达 Paper Radar — 文献检索 / 免费可得性分层探测 / 四维评分 / 批量下载工作台（literature discovery, open access probing, citation triage, batch PDF downloader, MCP server）。零第三方运行时依赖，纯标准库；可选 Playwright 走中文库镜像站批量下载。"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+keywords = [
+    "paper", "literature", "学术", "文献", "论文", "检索", "文献综述",
+    "open-access", "unpaywall", "crossref", "arxiv", "openalex",
+    "batch-download", "pdf", "mcp", "mcp-server", "model-context-protocol",
+    "agent-skill", "claude-code", "cursor", "research-tools", "scihub-alternative",
+    "知网", "cnki", "文献管理", "zotero-alternative", "paper-radar",
+]
+
+[project.optional-dependencies]
+mirror = ["playwright>=1.40"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+paper-radar = "paper_radar.cli:main"
+paper-radar-web = "paper_radar.web:serve"
+paper-radar-mcp = "paper_radar.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+paper_radar = ["sample_data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-q"
