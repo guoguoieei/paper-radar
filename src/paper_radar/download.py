@@ -25,7 +25,10 @@ from pathlib import Path
 
 from .schema import Paper, OA_PDF, OA_LANDING
 
-UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+# 镜像站会拦截自带 HeadlessChrome 字样的 UA（搜索接口直接 403），
+# 必须伪装成普通桌面 Chrome，这是实测能走通的关键。
+UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+      "Chrome/120.0.0.0 Safari/537.36")
 
 
 def _safe_filename(name, fallback="paper"):
@@ -100,12 +103,71 @@ def mirror_config():
             "entry_url": entry_url, "referer": referer}
 
 
+MIRROR_MAX_RETRY = 2     # 单篇失败重试次数，沿用独立脚本的设定
+
+
+def _mirror_one(page, wanted, out, config):
+    """
+    在镜像页检索并下载一篇。wanted 可以是标题字符串，也可以是 Paper 对象。
+    返回 (状态, 文件名, 大小)，状态 ok / not_found / error。
+    """
+    from .schema import Paper, normalize_title
+
+    title = wanted.title if isinstance(wanted, Paper) else wanted
+    page.fill("#txt_search", title)
+    page.click(".search-btn")
+
+    try:
+        page.wait_for_selector("a.downloadlink", timeout=30000)
+    except Exception:
+        return ("not_found", "", 0)
+    page.wait_for_timeout(1500)
+
+    target = normalize_title(title)
+    candidates = []
+    for row in page.query_selector_all("table tbody tr"):
+        name_el = row.query_selector(".name a")
+        link_el = row.query_selector("a.downloadlink")
+        if not name_el or not link_el:
+            continue
+        candidates.append((name_el.inner_text().strip(), link_el))
+
+    # 先找归一化后能直接包含的；找不到再用字符相似度兜底
+    # （题录标题和镜像标题常有一两个字差异，如“技术/实验”）
+    chosen = None
+    for name, link in candidates:
+        norm = normalize_title(name)
+        if target in norm or norm in target:
+            chosen = link
+            break
+    if chosen is None and candidates:
+        import difflib
+        best = max(candidates,
+                   key=lambda item: difflib.SequenceMatcher(
+                       None, target, normalize_title(item[0])).ratio())
+        ratio = difflib.SequenceMatcher(
+            None, target, normalize_title(best[0])).ratio()
+        if ratio >= 0.55:
+            chosen = best[1]
+
+    if chosen is None:
+        return ("not_found", "", 0)
+
+    with page.expect_download(timeout=45000) as info:
+        chosen.click()
+    dl = info.value
+    path = out / _safe_filename(dl.suggested_filename.replace(".pdf", ""),
+                                dl.suggested_filename)
+    dl.save_as(str(path))
+    return ("ok", path.name, path.stat().st_size)
+
+
 def download_mirror(titles, out_dir, config=None, gap=5.0, headless=True,
                     chromium_path=None, quiet=False):
     """
     走镜像站批量下载中文库文献。
     需要 playwright：pip install playwright && playwright install chromium
-    titles 是标题字符串列表；返回同 download_oa 的记录格式。
+    titles 是标题字符串或 Paper 对象的列表；返回 download_oa 同款记录格式。
     """
     config = config or mirror_config()
     if not config:
@@ -120,16 +182,16 @@ def download_mirror(titles, out_dir, config=None, gap=5.0, headless=True,
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    import time
     records = []
 
     with sync_playwright() as p:
         kwargs = {"headless": headless,
                   "args": ["--no-sandbox", "--disable-dev-shm-usage"]}
-        if chromium_path:
-            kwargs["executable_path"] = chromium_path
+        if chromium_path or os.environ.get("PAPER_RADAR_CHROMIUM"):
+            kwargs["executable_path"] = chromium_path or os.environ["PAPER_RADAR_CHROMIUM"]
         browser = p.chromium.launch(**kwargs)
-        ctx = browser.new_context(locale="zh-CN", accept_downloads=True,
-                                  user_agent=UA)
+        ctx = browser.new_context(locale="zh-CN", accept_downloads=True, user_agent=UA)
         ctx.request.post(config["login_url"], form={
             "username": config["user"], "password": config["password"],
             "lifetime": "0", "enews": "login", "tobind": "0", "ecmsfrom": "",
@@ -139,53 +201,34 @@ def download_mirror(titles, out_dir, config=None, gap=5.0, headless=True,
                   timeout=60000, referer=config["referer"] or None)
         page.wait_for_selector("#txt_search", timeout=60000)
 
-        for i, title in enumerate(titles, 1):
+        for i, wanted in enumerate(titles, 1):
+            from .schema import Paper
+            title = wanted.title if isinstance(wanted, Paper) else wanted
             if not quiet:
                 print(f"[{i}/{len(titles)}] {title}")
-            try:
-                page.fill("#txt_search", title)
-                page.click(".search-btn")
-                page.wait_for_selector("a.downloadlink", timeout=30000)
-                page.wait_for_timeout(1500)
 
-                from .schema import normalize_title
-                target = normalize_title(title)
-                chosen = None
-                for row in page.query_selector_all("table tbody tr"):
-                    name_el = row.query_selector(".name a")
-                    link_el = row.query_selector("a.downloadlink")
-                    if not name_el or not link_el:
-                        continue
-                    name = name_el.inner_text().strip()
-                    if target in normalize_title(name) or normalize_title(name) in target:
-                        chosen = link_el
-                        break
-                if chosen is None:
-                    records.append((title, "not_found", "", 0))
+            result = None
+            for attempt in range(1, MIRROR_MAX_RETRY + 1):
+                try:
+                    result = _mirror_one(page, wanted, out, config)
+                    break
+                except Exception as exc:      # noqa: BLE001
                     if not quiet:
-                        print("  ✗ 未找到匹配标题")
-                    continue
+                        print(f"  第 {attempt} 次尝试出错：{type(exc).__name__}")
+                    time.sleep(3)
+                    # 页面卡住就重开检索页，恢复后再试
+                    try:
+                        page.goto(config["entry_url"], wait_until="domcontentloaded",
+                                  timeout=60000, referer=config["referer"] or None)
+                        page.wait_for_selector("#txt_search", timeout=30000)
+                    except Exception:
+                        pass
 
-                with page.expect_download(timeout=45000) as info:
-                    chosen.click()
-                dl = info.value
-                path = out / _safe_filename(dl.suggested_filename.replace(".pdf", ""),
-                                            dl.suggested_filename)
-                dl.save_as(str(path))
-                size = path.stat().st_size
-                records.append((title, "ok", path.name, size))
-                if not quiet:
-                    print(f"  ✓ {path.name}  {size/1024/1024:.1f} MB")
-            except Exception as exc:          # noqa: BLE001
-                records.append((title, f"error:{type(exc).__name__}", "", 0))
-                if not quiet:
-                    print(f"  ✗ 失败：{type(exc).__name__}")
-                try:                          # 页面卡住就重开
-                    page.goto(config["entry_url"], wait_until="domcontentloaded",
-                              timeout=60000, referer=config["referer"] or None)
-                    page.wait_for_selector("#txt_search", timeout=30000)
-                except Exception:
-                    pass
+            status, filename, size = result or ("error", "", 0)
+            icon = {"ok": "✓", "not_found": "✗ 未找到", "error": "⚠ 失败"}[status]
+            if not quiet:
+                print(f"  {icon} {filename}\n")
+            records.append((title, status, filename, size))
             time.sleep(gap)
 
         browser.close()

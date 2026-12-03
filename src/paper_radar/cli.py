@@ -76,6 +76,13 @@ def cmd_digest(args):
         path.write_text(digest.to_markdown(result), encoding="utf-8")
         print(f"已保存：{path}")
 
+    if args.download:
+        # 对全部去重文献跑策略，而不只是展示出来的那几篇
+        from . import policy as policy_mod, auto
+        plan_result = policy_mod.plan(result["papers"])
+        print(f"自动下载策略：{policy_mod.summarize(plan_result)}\n")
+        auto.execute(plan_result, Path(args.out), gap=args.gap, headless=not args.head)
+
     if result["errors"]:
         print(f"提示：{len(result['errors'])} 个数据源不可用，已跳过。")
     return 0
@@ -134,6 +141,20 @@ def cmd_download(args):
         print("本地库是空的，先跑一次 search。")
         return 1
 
+    # 自动模式：让策略决定下哪些、走哪条路
+    if args.auto:
+        from . import policy as policy_mod, auto
+        plan_result = policy_mod.plan(papers)
+        print(f"自动下载策略：{policy_mod.summarize(plan_result)}\n")
+        records = auto.execute(plan_result, Path(args.out), gap=args.gap,
+                               headless=not args.head)
+        if not records:
+            print("没有符合下载条件的文献。")
+            return 0
+        ok = sum(1 for r in records if r[1] in ("ok", "exists"))
+        print(f"\n完成：成功 {ok}/{len(records)}")
+        return 0
+
     if args.titles:
         titles = [line.strip() for line in Path(args.titles).read_text(encoding="utf-8").splitlines()
                   if line.strip()]
@@ -188,6 +209,11 @@ def build_parser():
     p_digest.add_argument("--probe", action="store_true", help="顺便探测可得性（较慢）")
     p_digest.add_argument("--profile", default=None, help="自定义兴趣画像 JSON")
     p_digest.add_argument("--save", default=None, help="存成 digest-<日期>.md")
+    p_digest.add_argument("--download", action="store_true",
+                          help="按策略自动下载（高分推荐 + 模糊区）")
+    p_digest.add_argument("--out", default="pdfs", help="PDF 落地目录")
+    p_digest.add_argument("--gap", type=float, default=3.0, help="每篇间隔秒数")
+    p_digest.add_argument("--head", action="store_true", help="镜像通路显示浏览器")
     p_digest.set_defaults(func=cmd_digest)
 
     p_search = sub.add_parser("search", help="多源检索并打分")
@@ -222,6 +248,8 @@ def build_parser():
     p_dl.add_argument("--gap", type=float, default=2.0, help="每篇之间的间隔秒数")
     p_dl.add_argument("--head", action="store_true", help="镜像通路显示浏览器窗口")
     p_dl.add_argument("--chromium", default=None, help="chromium 可执行文件路径")
+    p_dl.add_argument("--auto", action="store_true",
+                      help="按策略自动决定下哪些（高分 + 模糊区）")
     p_dl.set_defaults(func=cmd_download)
 
     sub.add_parser("status", help="查看本地库概况").set_defaults(func=cmd_status)

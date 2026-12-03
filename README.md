@@ -133,10 +133,30 @@ export PAPER_RADAR_REFERER=https://example.com/zhongwenku/
 paper-radar download --mode mirror --titles titles.txt --out pdfs
 ```
 
-`titles.txt` 一行一个标题。脚本会逐篇检索、**核对标题是否一致**（防止下错同名文章）、
-下载、失败重试、最后输出 `download_report.csv`。
+`titles.txt` 一行一个标题。脚本会逐篇检索、**核对标题是否一致**（精确匹配优先，
+差一两个字时用字符相似度兜底，防止下错同名文章）、下载、失败重试、最后输出 `download_report.csv`。
 
 > 账号只从环境变量读，仓库里没有任何站点地址和卡密。
+
+### 自动下载：让雷达自己决定下哪些
+
+目标是「找到想读的」，下载只是手段。机器按分数把文献分三档（见 `policy.py`）：
+
+| 分数 | 档位 | 动作 |
+| --- | --- | --- |
+| ≥ 65 | 高分推荐 | 自动下载，下了直接读 |
+| 45–64 | 模糊区 | 自动下载，光看题录判不准，下了再判 |
+| < 45 | 不相关 | 跳过 |
+
+有 OA 直链的走零依赖直下，其余走镜像站浏览器；镜像没配置时只跑直下并给出提示，不会报错。
+
+```bash
+# 扫完本周雷达，顺手按策略下载
+paper-radar digest --download
+
+# 对本地库已有文献直接跑策略
+paper-radar download --auto
+```
 
 ---
 
@@ -189,13 +209,17 @@ paper-radar/
 │   ├── schema.py       # Paper / Availability / 五层定义
 │   ├── sources.py      # Crossref / arXiv / OpenAlex 适配器
 │   ├── probe.py        # Unpaywall 可得性探测
-│   ├── scoring.py      # 四维评分
+│   ├── scoring.py      # 五维评分（兴趣/时效/权威/相关/可得性）
+│   ├── digest.py       # 本周雷达：按兴趣方向挑文并给理由
+│   ├── interest.py     # 兴趣画像加载与打分
+│   ├── policy.py       # 下载策略：高分推荐 + 模糊区两条触发线
+│   ├── auto.py         # 按策略自动执行两条通路
 │   ├── store.py        # 本地快照库
 │   ├── download.py     # OA 直下 + 镜像站批量
 │   ├── web.py          # 看板 + JSON API
 │   ├── mcp_server.py   # MCP stdio 服务
 │   └── cli.py          # 命令行
-├── tests/              # 8 个离线测试，不联网
+├── tests/              # 17 个离线测试，不联网
 ├── skills/paper-radar/ # Agent Skill 描述
 └── examples/           # 样例快照
 ```

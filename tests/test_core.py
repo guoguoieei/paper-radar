@@ -122,3 +122,39 @@ def test_knowledge_graph_is_downgraded():
     genai = Paper(title="生成式人工智能智能体在高中物理概念教学中的应用")
     assert interest.match(kg, profile)["score"] < 35
     assert interest.match(genai, profile)["score"] > 70
+
+
+# ---------------- 下载策略 ----------------
+
+def _paper(title, total, tier="abstract", pdf_url=""):
+    p = Paper(title=title, availability=Availability(tier=tier, pdf_url=pdf_url))
+    p.score = {"total": total}
+    return p
+
+
+def test_policy_routes_high_score_to_direct_when_oa():
+    from paper_radar import policy
+    result = policy.plan([_paper("A", 80, "oa_pdf", "http://x/a.pdf")])
+    assert len(result["direct"]) == 1
+    assert len(result["mirror"]) == 0
+
+
+def test_policy_sends_high_score_paywalled_to_mirror():
+    from paper_radar import policy
+    result = policy.plan([_paper("A", 70, "abstract")])
+    assert len(result["mirror"]) == 1
+    assert "高分推荐" in result["mirror"][0][1]
+
+
+def test_policy_ambiguous_band_downloads():
+    from paper_radar import policy
+    result = policy.plan([_paper("A", 50, "abstract")])
+    assert len(result["mirror"]) == 1
+    assert "模糊" in result["mirror"][0][1]
+
+
+def test_policy_skips_low_score():
+    from paper_radar import policy
+    result = policy.plan([_paper("A", 20)])
+    assert len(result["skipped"]) == 1
+    assert not result["direct"] and not result["mirror"]
