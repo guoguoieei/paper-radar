@@ -222,7 +222,7 @@ def build_parser():
     p_search.add_argument("--top", type=int, default=15, help="终端展示前 N 条")
     p_search.add_argument("--sources", nargs="+",
                           default=["crossref", "arxiv", "openalex"],
-                          choices=["crossref", "arxiv", "openalex"])
+                          choices=["crossref", "arxiv", "openalex", "bohrium"])
     p_search.add_argument("--email", default=sources.DEFAULT_MAILTO, help="礼貌池邮箱")
     p_search.add_argument("--year", type=int, default=None, help="按哪一年算时效，默认今年")
     p_search.set_defaults(func=cmd_search)

@@ -197,6 +197,10 @@ def search(query, rows=20, sources=("crossref", "arxiv"), mailto=DEFAULT_MAILTO,
                 batch = search_arxiv(query, rows)
             elif name == "openalex":
                 batch = search_openalex(query, rows, mailto)
+            elif name == "bohrium":
+                # 二级源：按次计费，只用来补题录/摘要，默认不参与每次检索
+                from .sources_bohrium import search_bohrium
+                batch = search_bohrium(query, rows=rows)
             else:
                 errors.append(f"未知数据源：{name}")
                 continue
