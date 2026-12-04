@@ -16,6 +16,7 @@
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -191,6 +192,43 @@ def cmd_serve(args):
     return 0
 
 
+def cmd_genre(args):
+    """体裁打标：单篇判定，或批量扫描卡片核对 genre 字段。"""
+    from . import genre as genre_mod
+
+    # 批量校验模式：扫描 memory-bank 的 Papers/cards 目录
+    if args.check_cards:
+        import glob
+        import re
+        missing, mismatch, ok = [], [], 0
+        for f in sorted(glob.glob(os.path.join(args.check_cards, "*.md"))):
+            text = open(f, encoding="utf-8").read()
+            def _field(name):
+                m = re.search(rf"^{name}:\s*\"?(.*?)\"?\s*$", text, re.M)
+                return m.group(1) if m else ""
+            venue, tags, title, kind = _field("venue"), _field("tags"), _field("title"), _field("kind")
+            expected = genre_mod.classify_genre(venue=venue, tags=tags, title=title, kind=kind)
+            current = _field("genre")
+            if not current:
+                missing.append(os.path.basename(f))
+            elif current != expected:
+                mismatch.append(f"{os.path.basename(f)}: 标「{current}」→ 应为「{expected}」")
+            else:
+                ok += 1
+        print(f"卡片总数 {ok + len(missing) + len(mismatch)}｜一致 {ok}｜缺体裁 {len(missing)}｜不一致 {len(mismatch)}")
+        for name in missing:
+            print("  ❗ 缺 genre：", name)
+        for line in mismatch:
+            print("  ⚠️  体裁不符：", line)
+        return 0
+
+    # 单篇判定模式
+    result = genre_mod.classify_genre(venue=args.venue, tags=args.tags,
+                                      title=args.title, kind=args.kind)
+    print(result)
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="paper-radar",
@@ -257,6 +295,16 @@ def build_parser():
     p_serve = sub.add_parser("serve", help="启动本地看板 + JSON API")
     p_serve.add_argument("--port", type=int, default=8402)
     p_serve.set_defaults(func=cmd_serve)
+
+    p_genre = sub.add_parser("genre", help="体裁打标：单篇判定或批量核对卡片")
+    p_genre.add_argument("--title", default="", help="论文题名")
+    p_genre.add_argument("--venue", default="", help="出处 / 期刊 / 会议 / 学位单位")
+    p_genre.add_argument("--tags", default="", help="标签，逗号分隔")
+    p_genre.add_argument("--kind", default="journal",
+                         choices=["journal", "thesis", "preprint", "conference"])
+    p_genre.add_argument("--check-cards", default=None,
+                         help="传入 Papers/cards 目录，批量核对 genre 字段")
+    p_genre.set_defaults(func=cmd_genre)
 
     return parser
 
